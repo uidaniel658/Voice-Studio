@@ -1,0 +1,14 @@
+uploads = []
+outputs = []
+
+[[generated]]
+id = "zviZtYHg5npu7PO04n5LN"
+uri = "file://artifacts/mobile/assets/images/icon.png"
+type = "image"
+title = "BDS app icon"
+
+[[generated]]
+id = "KKdGH6zsOLHq0rdEwAGip"
+uri = "file://artifacts/mobile/assets/images/splash.png"
+type = "image"
+title = "BDS splash"

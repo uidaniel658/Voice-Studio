@@ -1,0 +1,32 @@
+const colors = {
+  light: {
+    text: "#F5F5F5",
+    tint: "#E53E3E",
+    background: "#0A0A0A",
+    foreground: "#F5F5F5",
+    card: "#141414",
+    cardForeground: "#F5F5F5",
+    primary: "#E53E3E",
+    primaryForeground: "#FFFFFF",
+    secondary: "#1E1E1E",
+    secondaryForeground: "#CCCCCC",
+    muted: "#1A1A1A",
+    mutedForeground: "#777777",
+    accent: "#F6C543",
+    accentForeground: "#0A0A0A",
+    destructive: "#FF4D4D",
+    destructiveForeground: "#FFFFFF",
+    border: "#2A2A2A",
+    input: "#1C1C1C",
+    success: "#22C55E",
+    successForeground: "#FFFFFF",
+    recording: "#FF2222",
+    trackVoice: "#E53E3E",
+    trackMusic: "#805AD5",
+    trackSFX: "#38B2AC",
+    trackDialogue: "#F6C543",
+  },
+  radius: 10,
+};
+
+export default colors;
