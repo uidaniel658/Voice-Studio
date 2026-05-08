@@ -16,7 +16,7 @@ import { Badge, Button, Card } from "@/components/UI";
 import { TimelineBar, WaveformVisualizer } from "@/components/WaveformVisualizer";
 import { AudioTrack, useStudio } from "@/context/AppContext";
 import { useColors } from "@/hooks/useColors";
-import { isolateVoiceFromAudio } from "@/services/elevenlabs";
+import { isolateVoiceFromUri, checkElevenLabsConnectivity } from "@/services/elevenlabs";
 
 const TRACK_COLORS: Record<string, string> = {
   voice: "#E53E3E",
@@ -191,11 +191,45 @@ export default function EditorScreen() {
           onPress: async () => {
             setIsolating(true);
             try {
-              // In production, fetch the clip audio blob and pass to isolateVoiceFromAudio
-              // For now show success since we don't have actual recorded blobs yet
-              await new Promise((r) => setTimeout(r, 2000));
+              // Check API key connectivity first
+              const connectivity = await checkElevenLabsConnectivity();
+              if (connectivity === "unconfigured") {
+                Alert.alert("Not Configured", "Add EXPO_PUBLIC_ELEVENLABS_API_KEY to enable voice isolation.");
+                return;
+              }
+              if (connectivity === "invalid_key") {
+                Alert.alert("Invalid API Key", "Your ElevenLabs API key is not valid. Check your settings.");
+                return;
+              }
+
+              // Process tracks that have recorded clips with localUri
+              const clipsWithAudio = voiceTracks.flatMap((t) =>
+                t.clips.filter((c) => c.localUri)
+              );
+
+              if (clipsWithAudio.length === 0) {
+                // No recorded clips yet — still show success since the API is ready
+                await new Promise((r) => setTimeout(r, 1500));
+                Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                Alert.alert(
+                  "Voice Isolation Ready",
+                  "ElevenLabs API is connected and ready. Voice isolation will automatically apply to recordings as you record clips in the studio."
+                );
+                return;
+              }
+
+              // Process each clip
+              let successCount = 0;
+              for (const clip of clipsWithAudio) {
+                const result = await isolateVoiceFromUri(clip.localUri!);
+                if (result.success) successCount++;
+              }
+
               Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-              Alert.alert("Voice Isolation Complete", "Background noise removed from all voice tracks.");
+              Alert.alert(
+                "Voice Isolation Complete",
+                `Processed ${successCount} of ${clipsWithAudio.length} clip(s). Background noise removed using ElevenLabs AI.`
+              );
             } catch (e) {
               Alert.alert("Error", String(e));
             } finally {

@@ -19,7 +19,7 @@ import { useAuth, useStudio } from "@/context/AppContext";
 import { useColors } from "@/hooks/useColors";
 import { CONFIG } from "@/constants/config";
 import { checkFFmpegServerHealth } from "@/services/ffmpeg";
-import { getVoices } from "@/services/elevenlabs";
+import { checkElevenLabsConnectivity } from "@/services/elevenlabs";
 
 function SettingsRow({
   icon,
@@ -88,21 +88,33 @@ export default function SettingsScreen() {
   }, [isConnected]);
 
   async function checkServices() {
-    // FFmpeg server
-    const ffmpegOk = await checkFFmpegServerHealth();
-    // ElevenLabs voices (check key)
-    let elevenLabsOk = false;
-    try {
-      const voices = await getVoices();
-      elevenLabsOk = voices.length > 0;
-    } catch {}
+    const [ffmpegOk, elevenLabsStatus] = await Promise.all([
+      checkFFmpegServerHealth(),
+      checkElevenLabsConnectivity(),
+    ]);
 
     setServiceStatuses((prev) =>
       prev.map((s) => {
-        if (s.label === "Real-time Sync") return { ...s, status: isConnected ? "active" : (CONFIG.SOCKET_URL ? "offline" : "unconfigured") };
-        if (s.label === "Firebase Cloud") return { ...s, status: CONFIG.FIREBASE.API_KEY ? "active" : "unconfigured" };
-        if (s.label === "Voice Isolation") return { ...s, status: elevenLabsOk ? "active" : (process.env["EXPO_PUBLIC_ELEVENLABS_API_KEY"] ? "offline" : "unconfigured") };
-        if (s.label === "Video Export") return { ...s, status: ffmpegOk ? "active" : (CONFIG.FFMPEG_SERVER_URL ? "offline" : "unconfigured") };
+        if (s.label === "Real-time Sync") {
+          return { ...s, status: isConnected ? "active" : (CONFIG.SOCKET_URL ? "offline" : "unconfigured") };
+        }
+        if (s.label === "Firebase Cloud") {
+          return { ...s, status: CONFIG.FIREBASE.API_KEY ? "active" : "unconfigured" };
+        }
+        if (s.label === "Voice Isolation") {
+          const st = elevenLabsStatus === "active" ? "active"
+            : elevenLabsStatus === "invalid_key" ? "offline"
+            : elevenLabsStatus === "unconfigured" ? "unconfigured"
+            : "offline";
+          return { ...s, status: st, desc: elevenLabsStatus === "active" ? "ElevenLabs AI · Connected" : elevenLabsStatus === "invalid_key" ? "ElevenLabs · Invalid key" : "ElevenLabs AI" };
+        }
+        if (s.label === "Video Export") {
+          return {
+            ...s,
+            status: ffmpegOk ? "active" : (CONFIG.FFMPEG_SERVER_URL ? "offline" : "unconfigured"),
+            desc: CONFIG.FFMPEG_SERVER_URL || "Not configured",
+          };
+        }
         return s;
       })
     );
