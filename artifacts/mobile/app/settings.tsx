@@ -2,7 +2,7 @@ import { Feather } from "@expo/vector-icons";
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
 import { router } from "expo-router";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   Alert,
   Platform,
@@ -18,6 +18,8 @@ import { Badge, Button, Card, Divider } from "@/components/UI";
 import { useAuth, useStudio } from "@/context/AppContext";
 import { useColors } from "@/hooks/useColors";
 import { CONFIG } from "@/constants/config";
+import { checkFFmpegServerHealth } from "@/services/ffmpeg";
+import { getVoices } from "@/services/elevenlabs";
 
 function SettingsRow({
   icon,
@@ -38,135 +40,118 @@ function SettingsRow({
   return (
     <Pressable
       onPress={onPress}
-      style={({ pressed }) => ({
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 12,
-        paddingVertical: 14,
-        paddingHorizontal: 16,
-        opacity: pressed ? 0.7 : 1,
-      })}
+      style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 14, paddingHorizontal: 16, opacity: pressed ? 0.7 : 1 })}
     >
-      <View
-        style={{
-          width: 36,
-          height: 36,
-          borderRadius: 10,
-          backgroundColor: danger ? colors.destructive + "18" : colors.secondary,
-          alignItems: "center",
-          justifyContent: "center",
-        }}
-      >
+      <View style={{ width: 36, height: 36, borderRadius: 10, backgroundColor: danger ? colors.destructive + "18" : colors.secondary, alignItems: "center", justifyContent: "center" }}>
         <Feather name={icon} size={17} color={danger ? colors.destructive : colors.mutedForeground} />
       </View>
       <View style={{ flex: 1 }}>
-        <Text
-          style={{
-            color: danger ? colors.destructive : colors.foreground,
-            fontSize: 15,
-            fontFamily: "Inter_400Regular",
-          }}
-        >
-          {label}
-        </Text>
-        {subtitle && (
-          <Text style={{ color: colors.mutedForeground, fontSize: 12, fontFamily: "Inter_400Regular", marginTop: 1 }}>
-            {subtitle}
-          </Text>
-        )}
+        <Text style={{ color: danger ? colors.destructive : colors.foreground, fontSize: 15, fontFamily: "Inter_400Regular" }}>{label}</Text>
+        {subtitle && <Text style={{ color: colors.mutedForeground, fontSize: 12, fontFamily: "Inter_400Regular", marginTop: 1 }}>{subtitle}</Text>}
       </View>
-      {rightElement ?? (
-        onPress && <Feather name="chevron-right" size={16} color={colors.mutedForeground} />
-      )}
+      {rightElement ?? (onPress && <Feather name="chevron-right" size={16} color={colors.mutedForeground} />)}
     </Pressable>
   );
 }
 
+interface ServiceStatus {
+  label: string;
+  desc: string;
+  icon: keyof typeof Feather.glyphMap;
+  status: "active" | "checking" | "offline" | "unconfigured";
+}
+
 export default function SettingsScreen() {
   const { user, logout } = useAuth();
-  const { studios } = useStudio();
+  const { studios, isConnected } = useStudio();
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const [notifications, setNotifications] = useState(true);
   const [autoSave, setAutoSave] = useState(true);
+  const [serviceStatuses, setServiceStatuses] = useState<ServiceStatus[]>([
+    { label: "Real-time Sync", desc: "Socket.io · " + (CONFIG.SOCKET_URL || "Not configured"), icon: "wifi", status: "checking" },
+    { label: "Firebase Cloud", desc: CONFIG.FIREBASE.PROJECT_ID || "Not configured", icon: "cloud", status: "checking" },
+    { label: "Voice Isolation", desc: "ElevenLabs AI", icon: "zap", status: "checking" },
+    { label: "Video Export", desc: CONFIG.FFMPEG_SERVER_URL || "Not configured", icon: "download", status: "checking" },
+    { label: "YouTube Import", desc: CONFIG.YOUTUBE_API_KEY ? "Configured" : "Not configured", icon: "youtube", status: CONFIG.YOUTUBE_API_KEY ? "active" : "unconfigured" },
+    { label: "Cloudinary", desc: CONFIG.CLOUDINARY_API_KEY ? "Configured" : "Not configured", icon: "image", status: CONFIG.CLOUDINARY_API_KEY ? "active" : "unconfigured" },
+  ]);
 
   const topPad = Platform.OS === "web" ? 80 : insets.top;
   const bottomPad = Platform.OS === "web" ? 48 : insets.bottom + 16;
-
   const myStudiosCount = user?.role === "director"
     ? studios.filter((s) => s.directorId === user?.id).length
     : studios.filter((s) => s.actors.some((a) => a.id === user?.id)).length;
 
+  useEffect(() => {
+    checkServices();
+  }, [isConnected]);
+
+  async function checkServices() {
+    // FFmpeg server
+    const ffmpegOk = await checkFFmpegServerHealth();
+    // ElevenLabs voices (check key)
+    let elevenLabsOk = false;
+    try {
+      const voices = await getVoices();
+      elevenLabsOk = voices.length > 0;
+    } catch {}
+
+    setServiceStatuses((prev) =>
+      prev.map((s) => {
+        if (s.label === "Real-time Sync") return { ...s, status: isConnected ? "active" : (CONFIG.SOCKET_URL ? "offline" : "unconfigured") };
+        if (s.label === "Firebase Cloud") return { ...s, status: CONFIG.FIREBASE.API_KEY ? "active" : "unconfigured" };
+        if (s.label === "Voice Isolation") return { ...s, status: elevenLabsOk ? "active" : (process.env["EXPO_PUBLIC_ELEVENLABS_API_KEY"] ? "offline" : "unconfigured") };
+        if (s.label === "Video Export") return { ...s, status: ffmpegOk ? "active" : (CONFIG.FFMPEG_SERVER_URL ? "offline" : "unconfigured") };
+        return s;
+      })
+    );
+  }
+
+  function statusColor(status: ServiceStatus["status"]) {
+    switch (status) {
+      case "active": return colors.success;
+      case "offline": return colors.destructive;
+      case "checking": return colors.accent;
+      default: return colors.mutedForeground;
+    }
+  }
+
+  function statusLabel(status: ServiceStatus["status"]) {
+    switch (status) {
+      case "active": return "ACTIVE";
+      case "offline": return "OFFLINE";
+      case "checking": return "CHECKING";
+      default: return "OFF";
+    }
+  }
+
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       {/* Header */}
-      <View
-        style={{
-          paddingTop: topPad + 12,
-          paddingHorizontal: 20,
-          paddingBottom: 12,
-          flexDirection: "row",
-          alignItems: "center",
-          gap: 12,
-          borderBottomWidth: 1,
-          borderBottomColor: colors.border,
-        }}
-      >
-        <Pressable
-          onPress={() => router.back()}
-          style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: colors.secondary, alignItems: "center", justifyContent: "center" }}
-        >
+      <View style={{ paddingTop: topPad + 12, paddingHorizontal: 20, paddingBottom: 12, flexDirection: "row", alignItems: "center", gap: 12, borderBottomWidth: 1, borderBottomColor: colors.border }}>
+        <Pressable onPress={() => router.back()} style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: colors.secondary, alignItems: "center", justifyContent: "center" }}>
           <Feather name="arrow-left" size={18} color={colors.foreground} />
         </Pressable>
-        <Text style={{ color: colors.foreground, fontSize: 18, fontFamily: "Inter_700Bold" }}>
-          Settings
-        </Text>
+        <Text style={{ color: colors.foreground, fontSize: 18, fontFamily: "Inter_700Bold" }}>Settings</Text>
       </View>
 
-      <ScrollView
-        contentContainerStyle={{ paddingTop: 16, paddingBottom: bottomPad, gap: 16 }}
-        showsVerticalScrollIndicator={false}
-      >
+      <ScrollView contentContainerStyle={{ paddingTop: 16, paddingBottom: bottomPad, gap: 16 }} showsVerticalScrollIndicator={false}>
+
         {/* Profile card */}
         <View style={{ paddingHorizontal: 16 }}>
           <Card>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
-              <View
-                style={{
-                  width: 56,
-                  height: 56,
-                  borderRadius: 16,
-                  backgroundColor: user?.role === "director" ? "#1A0000" : colors.secondary,
-                  alignItems: "center",
-                  justifyContent: "center",
-                  borderWidth: 1,
-                  borderColor: user?.role === "director" ? colors.primary + "44" : colors.border,
-                }}
-              >
-                <Feather
-                  name={user?.role === "director" ? "video" : "mic"}
-                  size={26}
-                  color={user?.role === "director" ? colors.primary : colors.accent}
-                />
+              <View style={{ width: 56, height: 56, borderRadius: 16, backgroundColor: user?.role === "director" ? "#1A0000" : colors.secondary, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: user?.role === "director" ? colors.primary + "44" : colors.border }}>
+                <Feather name={user?.role === "director" ? "video" : "mic"} size={26} color={user?.role === "director" ? colors.primary : colors.accent} />
               </View>
               <View style={{ flex: 1 }}>
-                <Text style={{ color: colors.foreground, fontSize: 17, fontFamily: "Inter_700Bold" }}>
-                  {user?.name}
-                </Text>
-                <Text style={{ color: colors.mutedForeground, fontSize: 13, fontFamily: "Inter_400Regular" }}>
-                  {user?.email}
-                </Text>
+                <Text style={{ color: colors.foreground, fontSize: 17, fontFamily: "Inter_700Bold" }}>{user?.name}</Text>
+                <Text style={{ color: colors.mutedForeground, fontSize: 13, fontFamily: "Inter_400Regular" }}>{user?.email}</Text>
                 <View style={{ flexDirection: "row", gap: 6, marginTop: 6 }}>
-                  <Badge
-                    label={user?.role?.toUpperCase() ?? ""}
-                    color={user?.role === "director" ? colors.primary + "22" : colors.accent + "22"}
-                    textColor={user?.role === "director" ? colors.primary : colors.accent}
-                  />
-                  <Badge
-                    label={`${myStudiosCount} studios`}
-                    color={colors.secondary}
-                    textColor={colors.mutedForeground}
-                  />
+                  <Badge label={user?.role?.toUpperCase() ?? ""} color={user?.role === "director" ? colors.primary + "22" : colors.accent + "22"} textColor={user?.role === "director" ? colors.primary : colors.accent} />
+                  <Badge label={`${myStudiosCount} studios`} color={colors.secondary} textColor={colors.mutedForeground} />
+                  {user?.firebaseUid && <Badge label="Cloud Sync" color={colors.success + "22"} textColor={colors.success} />}
                 </View>
               </View>
             </View>
@@ -183,73 +168,49 @@ export default function SettingsScreen() {
               icon="bell"
               label="Notifications"
               subtitle="Recording cues, director instructions"
-              rightElement={
-                <Switch
-                  value={notifications}
-                  onValueChange={setNotifications}
-                  trackColor={{ false: colors.border, true: colors.primary }}
-                  thumbColor="#fff"
-                />
-              }
+              rightElement={<Switch value={notifications} onValueChange={setNotifications} trackColor={{ false: colors.border, true: colors.primary }} thumbColor="#fff" />}
             />
             <Divider style={{ marginVertical: 0, marginHorizontal: 16 }} />
             <SettingsRow
               icon="save"
               label="Auto Save"
-              subtitle="Save project automatically on every action"
-              rightElement={
-                <Switch
-                  value={autoSave}
-                  onValueChange={setAutoSave}
-                  trackColor={{ false: colors.border, true: colors.primary }}
-                  thumbColor="#fff"
-                />
-              }
+              subtitle="Save project on every action via Firebase"
+              rightElement={<Switch value={autoSave} onValueChange={setAutoSave} trackColor={{ false: colors.border, true: colors.primary }} thumbColor="#fff" />}
             />
           </Card>
         </View>
 
-        {/* Config info */}
+        {/* Service Status */}
         <View style={{ paddingHorizontal: 16 }}>
-          <Text style={{ color: colors.mutedForeground, fontSize: 11, fontFamily: "Inter_500Medium", letterSpacing: 1, textTransform: "uppercase", marginBottom: 6, paddingLeft: 4 }}>
-            Server Configuration
-          </Text>
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 6, paddingLeft: 4 }}>
+            <Text style={{ color: colors.mutedForeground, fontSize: 11, fontFamily: "Inter_500Medium", letterSpacing: 1, textTransform: "uppercase" }}>
+              Service Status
+            </Text>
+            <Pressable onPress={checkServices}>
+              <Text style={{ color: colors.primary, fontSize: 12, fontFamily: "Inter_400Regular" }}>Refresh</Text>
+            </Pressable>
+          </View>
           <Card padding={0} style={{ overflow: "hidden" }}>
-            {[
-              { label: "Real-time Sync", enabled: CONFIG.FEATURES.REAL_TIME_SYNC, desc: "Socket.io" },
-              { label: "Voice Streaming", enabled: CONFIG.FEATURES.WEBRTC_VOICE, desc: "WebRTC" },
-              { label: "Cloud Export", enabled: CONFIG.FEATURES.CLOUD_EXPORT, desc: "FFmpeg" },
-              { label: "YouTube Import", enabled: CONFIG.FEATURES.YOUTUBE_IMPORT, desc: "YouTube API" },
-            ].map((item, i) => (
+            {serviceStatuses.map((item, i) => (
               <View key={item.label}>
                 {i > 0 && <Divider style={{ marginVertical: 0, marginHorizontal: 16 }} />}
                 <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 16, paddingVertical: 12, gap: 12 }}>
+                  <View style={{ width: 34, height: 34, borderRadius: 10, backgroundColor: statusColor(item.status) + "18", alignItems: "center", justifyContent: "center" }}>
+                    <Feather name={item.icon} size={15} color={statusColor(item.status)} />
+                  </View>
                   <View style={{ flex: 1 }}>
-                    <Text style={{ color: colors.foreground, fontSize: 14, fontFamily: "Inter_400Regular" }}>
-                      {item.label}
-                    </Text>
-                    <Text style={{ color: colors.mutedForeground, fontSize: 12, fontFamily: "Inter_400Regular" }}>
-                      {item.desc}
-                    </Text>
+                    <Text style={{ color: colors.foreground, fontSize: 14, fontFamily: "Inter_400Regular" }}>{item.label}</Text>
+                    <Text style={{ color: colors.mutedForeground, fontSize: 11, fontFamily: "Inter_400Regular" }} numberOfLines={1}>{item.desc}</Text>
                   </View>
                   <Badge
-                    label={item.enabled ? "ACTIVE" : "OFF"}
-                    color={item.enabled ? colors.success + "22" : colors.secondary}
-                    textColor={item.enabled ? colors.success : colors.mutedForeground}
+                    label={statusLabel(item.status)}
+                    color={statusColor(item.status) + "22"}
+                    textColor={statusColor(item.status)}
                   />
                 </View>
               </View>
             ))}
           </Card>
-          <Pressable
-            onPress={() => Alert.alert("Config File", "Edit config/keys.ts in the project root to configure API keys and server URLs. See the file for documentation.")}
-            style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingTop: 8, paddingLeft: 4 }}
-          >
-            <Feather name="settings" size={12} color={colors.primary} />
-            <Text style={{ color: colors.primary, fontSize: 12, fontFamily: "Inter_400Regular" }}>
-              Configure in config/keys.ts
-            </Text>
-          </Pressable>
         </View>
 
         {/* About */}
@@ -258,24 +219,23 @@ export default function SettingsScreen() {
             About
           </Text>
           <Card padding={0} style={{ overflow: "hidden" }}>
-            <SettingsRow
-              icon="info"
-              label="App Version"
-              subtitle={CONFIG.APP_VERSION}
-              rightElement={<Text style={{ color: colors.mutedForeground, fontFamily: "Inter_400Regular", fontSize: 13 }}>v{CONFIG.APP_VERSION}</Text>}
-            />
+            <SettingsRow icon="info" label="App Version" subtitle={`BD Dubbing Studio v${CONFIG.APP_VERSION}`} rightElement={<Text style={{ color: colors.mutedForeground, fontFamily: "Inter_400Regular", fontSize: 13 }}>v{CONFIG.APP_VERSION}</Text>} />
             <Divider style={{ marginVertical: 0, marginHorizontal: 16 }} />
             <SettingsRow
-              icon="shield"
-              label="Privacy & Security"
-              onPress={() => Alert.alert("Privacy", "All studio data is stored locally. No data is shared without your consent.")}
+              icon="copy"
+              label="Copy Firebase Project ID"
+              subtitle={CONFIG.FIREBASE.PROJECT_ID || "Not configured"}
+              onPress={async () => {
+                if (CONFIG.FIREBASE.PROJECT_ID) {
+                  await Clipboard.setStringAsync(CONFIG.FIREBASE.PROJECT_ID);
+                  Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                }
+              }}
             />
             <Divider style={{ marginVertical: 0, marginHorizontal: 16 }} />
-            <SettingsRow
-              icon="help-circle"
-              label="Help & Support"
-              onPress={() => Alert.alert("Support", "Configure your support email in config/keys.ts")}
-            />
+            <SettingsRow icon="shield" label="Privacy & Security" onPress={() => Alert.alert("Privacy", "Studio data is synced to Firebase (creator-verse-4078c). Chat messages are real-time. No data is shared outside your studio.")} />
+            <Divider style={{ marginVertical: 0, marginHorizontal: 16 }} />
+            <SettingsRow icon="help-circle" label="Help & Support" onPress={() => Alert.alert("Support", "BD Dubbing Studio — Professional cloud dubbing platform.\n\nFirebase: creator-verse-4078c\nSocket: socket-server-wiop.onrender.com\nFFmpeg: ffmeg-server.onrender.com")} />
           </Card>
         </View>
 
@@ -285,19 +245,10 @@ export default function SettingsScreen() {
             <SettingsRow
               icon="log-out"
               label="Sign Out"
-              onPress={() => {
-                Alert.alert("Sign Out", "Are you sure you want to sign out?", [
-                  { text: "Cancel", style: "cancel" },
-                  {
-                    text: "Sign Out",
-                    style: "destructive",
-                    onPress: () => {
-                      logout();
-                      router.replace("/");
-                    },
-                  },
-                ]);
-              }}
+              onPress={() => Alert.alert("Sign Out", "Are you sure?", [
+                { text: "Cancel", style: "cancel" },
+                { text: "Sign Out", style: "destructive", onPress: () => { logout(); router.replace("/"); } },
+              ])}
               danger
             />
           </Card>
