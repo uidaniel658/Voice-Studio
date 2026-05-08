@@ -45,7 +45,7 @@ router.post("/studios", async (req, res) => {
 router.get("/studios/:id", async (req, res) => {
   try {
     const studio = await StudioModel.findOne({ id: req.params["id"] });
-    if (!studio) return res.status(404).json({ error: "Studio not found" });
+    if (!studio) { res.status(404).json({ error: "Studio not found" }); return; }
     res.json(studio);
   } catch {
     res.status(500).json({ error: "Failed to get studio" });
@@ -77,7 +77,7 @@ router.patch("/studios/:id", async (req, res) => {
       { $set: req.body },
       { new: true }
     );
-    if (!studio) return res.status(404).json({ error: "Studio not found" });
+    if (!studio) { res.status(404).json({ error: "Studio not found" }); return; }
     res.json(studio);
   } catch {
     res.status(500).json({ error: "Failed to update studio" });
@@ -99,7 +99,7 @@ router.post("/studios/:id/join", async (req, res) => {
   try {
     const { actor } = req.body;
     const studio = await StudioModel.findOne({ id: req.params["id"] });
-    if (!studio) return res.status(404).json({ error: "Studio not found" });
+    if (!studio) { res.status(404).json({ error: "Studio not found" }); return; }
 
     const actors = studio.get("actors") ?? [];
     const actorIds = studio.get("actorIds") ?? [];

@@ -41,7 +41,8 @@ function DirectorView() {
   const [loadingVideo, setLoadingVideo] = useState(false);
 
   if (!activeStudio) return null;
-  const currentScene = activeStudio.scenes[0];
+  const studio = activeStudio;
+  const currentScene = studio.scenes[0];
 
   function handleMicToggle(actor: StudioActor) {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -60,14 +61,14 @@ function DirectorView() {
           if (ytId) {
             const video = await getYouTubeVideoById(ytId);
             if (video) {
-              await setVideoUrl(activeStudio.id, url.trim());
+              await setVideoUrl(studio.id, url.trim());
               Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
               Alert.alert("Video Loaded", `"${video.title}" ready for dubbing`);
             } else {
               Alert.alert("Not Found", "Could not fetch video details");
             }
           } else {
-            await setVideoUrl(activeStudio.id, url.trim());
+            await setVideoUrl(studio.id, url.trim());
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
             Alert.alert("Video Set", "Video URL saved");
           }
