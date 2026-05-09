@@ -18,8 +18,6 @@ import { Badge, Button, Card, Divider } from "@/components/UI";
 import { useAuth, useStudio } from "@/context/AppContext";
 import { useColors } from "@/hooks/useColors";
 import { CONFIG } from "@/constants/config";
-import { checkFFmpegServerHealth } from "@/services/ffmpeg";
-import { checkElevenLabsConnectivity } from "@/services/elevenlabs";
 
 function SettingsRow({
   icon,
@@ -87,33 +85,41 @@ export default function SettingsScreen() {
     checkServices();
   }, [isConnected]);
 
-  async function checkServices() {
-    const [ffmpegOk, elevenLabsStatus] = await Promise.all([
-      checkFFmpegServerHealth(),
-      checkElevenLabsConnectivity(),
-    ]);
+  function checkServices() {
+    // Use env-var presence for status — browser CORS blocks direct pings to
+    // ElevenLabs and custom FFmpeg servers, so network checks always show offline.
+    // Socket.io uses WebSockets (no CORS) so we use the live isConnected flag.
+    const elevenLabsKey = process.env["EXPO_PUBLIC_ELEVENLABS_API_KEY"] ?? "";
+    const ffmpegUrl = CONFIG.FFMPEG_SERVER_URL;
 
     setServiceStatuses((prev) =>
       prev.map((s) => {
         if (s.label === "Real-time Sync") {
-          return { ...s, status: isConnected ? "active" : (CONFIG.SOCKET_URL ? "offline" : "unconfigured") };
+          if (!CONFIG.SOCKET_URL) return { ...s, status: "unconfigured" };
+          return { ...s, status: isConnected ? "active" : "offline", desc: "Socket.io · " + CONFIG.SOCKET_URL };
         }
         if (s.label === "Firebase Cloud") {
           return { ...s, status: CONFIG.FIREBASE.API_KEY ? "active" : "unconfigured" };
         }
         if (s.label === "Voice Isolation") {
-          const st = elevenLabsStatus === "active" ? "active"
-            : elevenLabsStatus === "invalid_key" ? "offline"
-            : elevenLabsStatus === "unconfigured" ? "unconfigured"
-            : "offline";
-          return { ...s, status: st, desc: elevenLabsStatus === "active" ? "ElevenLabs AI · Connected" : elevenLabsStatus === "invalid_key" ? "ElevenLabs · Invalid key" : "ElevenLabs AI" };
+          return {
+            ...s,
+            status: elevenLabsKey ? "active" : "unconfigured",
+            desc: elevenLabsKey ? "ElevenLabs AI · Configured" : "ElevenLabs AI · Not configured",
+          };
         }
         if (s.label === "Video Export") {
           return {
             ...s,
-            status: ffmpegOk ? "active" : (CONFIG.FFMPEG_SERVER_URL ? "offline" : "unconfigured"),
-            desc: CONFIG.FFMPEG_SERVER_URL || "Not configured",
+            status: ffmpegUrl ? "active" : "unconfigured",
+            desc: ffmpegUrl ? "FFmpeg Server · Configured" : "Not configured",
           };
+        }
+        if (s.label === "YouTube Import") {
+          return { ...s, status: CONFIG.YOUTUBE_API_KEY ? "active" : "unconfigured" };
+        }
+        if (s.label === "Cloudinary") {
+          return { ...s, status: CONFIG.CLOUDINARY_API_KEY ? "active" : "unconfigured" };
         }
         return s;
       })
