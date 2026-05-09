@@ -17,7 +17,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Badge, Button, Card } from "@/components/UI";
 import { useStudio } from "@/context/AppContext";
 import { useColors } from "@/hooks/useColors";
-import { startExportJob, pollExportUntilDone, generateSRT, checkFFmpegServerHealth } from "@/services/ffmpeg";
+import { startExportJob, pollExportUntilDone, generateSRT } from "@/services/ffmpeg";
 
 type ExportFormat = {
   id: string;
@@ -66,12 +66,9 @@ export default function ExportScreen() {
   const bottomPad = Platform.OS === "web" ? 48 : insets.bottom + 16;
 
   useEffect(() => {
+    // Check env var only — network ping causes CORS issues in browser
     const FFMPEG_URL = process.env["EXPO_PUBLIC_FFMPEG_SERVER_URL"];
-    if (FFMPEG_URL) {
-      checkFFmpegServerHealth().then(setServerHealthy);
-    } else {
-      setServerHealthy(false);
-    }
+    setServerHealthy(!!FFMPEG_URL);
   }, []);
 
   async function handleExport() {

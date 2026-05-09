@@ -433,12 +433,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         version: "draft",
       };
 
-      if (FIREBASE_ENABLED) {
-        try { await saveStudioToFirebase(studio as unknown as Record<string, unknown>); } catch { /* fallback local */ }
-      }
-
+      // Save locally first (instant) — Firebase save runs in background, no await
       const updated = [...studios, studio];
       await saveStudios(updated);
+
+      if (FIREBASE_ENABLED) {
+        saveStudioToFirebase(studio as unknown as Record<string, unknown>).catch(() => {});
+      }
+
       return studio;
     },
     [user, studios]
